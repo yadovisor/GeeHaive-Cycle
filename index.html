@@ -155,7 +155,7 @@
 
 <script>
   // ===== GAS APIの呼び出し口（施設ごとに違う。取り違え厳禁）=====
-  const API_URL = '__API_URL__';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbx186SKmXKXB2v2L4trKeFOnCizhe4jP_lB7_wobzRKzkFcg-L-SWX0w-IL-XkeQyg-/exec';
   function api(action, data){
     return fetch(API_URL, { method:'POST', body: JSON.stringify(Object.assign({ action: action }, data || {})) }).then(r => r.json());
   }
