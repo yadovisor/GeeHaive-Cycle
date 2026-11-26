@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>レンタサイクル フロント</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{--ink:#1C1F23;--line:#D8DCE0;--field:#F5F6F7;--sign:#0B5FA5;--full:#B3261E;--muted:#6E767E;--ok:#1E7D4F;
+    --num:'Barlow Semi Condensed',system-ui,sans-serif}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Noto Sans JP',system-ui,sans-serif;color:var(--ink);background:#fff;line-height:1.6;padding:16px;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:760px;margin:0 auto}
+  .bar{background:#FBF7EC;border:1px solid #E8DFC5;border-radius:2px;padding:8px 12px;font-size:12px;color:#8A5A00;margin-bottom:16px}
+  h1{font-size:17px;font-weight:700;border-bottom:2px solid var(--ink);padding-bottom:8px;margin-bottom:16px}
+  h1 span{font-size:12px;color:var(--muted);font-weight:400;margin-left:8px}
+  label{display:block;font-size:13px;font-weight:500;margin:10px 0 4px}
+  input,select,textarea{width:100%;border:1px solid var(--line);border-radius:2px;padding:11px 12px;font-family:inherit;font-size:17px;color:var(--ink);background:#fff}
+  .row{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}.row>div{flex:1;min-width:160px}
+  .btn{border:1px solid var(--sign);background:var(--sign);color:#fff;border-radius:2px;padding:12px 18px;font-family:inherit;font-size:16px;font-weight:700;cursor:pointer;white-space:nowrap}
+  .btn.sub{background:#fff;color:var(--sign)}
+  .btn.red{border-color:var(--full);background:#fff;color:var(--full)}
+  .btn.ok{border-color:var(--ok);background:var(--ok)}
+  .btn:disabled{opacity:.4;cursor:default}
+  .tabs{display:flex;border-bottom:2px solid var(--ink);margin-bottom:16px}
+  .tabs button{flex:1;border:none;background:#fff;padding:12px 4px;font-family:inherit;font-size:15px;font-weight:700;color:var(--muted);cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-2px}
+  .tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--sign)}
+
+  .pinin{font-family:var(--num);font-size:36px;letter-spacing:.3em;text-align:center}
+
+  /* 予約カード */
+  .card{border:2px solid var(--line);border-radius:4px;padding:16px;margin-top:16px}
+  .card.s-res{border-color:var(--sign)} .card.s-lent{border-color:var(--ok)} .card.s-over{border-color:var(--full)}
+  .card .top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline}
+  .card .id{font-family:var(--num);font-size:15px;color:var(--muted)}
+  .st{font-size:13px;font-weight:700;padding:2px 10px;border-radius:2px;border:1px solid var(--line)}
+  .st.res{color:var(--sign);background:#F1F6FA;border-color:#C5DAEA}
+  .st.lent{color:var(--ok);background:#EAF5EE;border-color:#BFE0CB}
+  .st.off{color:var(--muted);background:var(--field)}
+  .bikesbig{font-family:var(--num);font-size:44px;font-weight:700;line-height:1.1;margin:8px 0 2px}
+  .bikesbig small{font-size:18px;color:var(--muted);margin-left:8px;font-family:'Noto Sans JP',sans-serif}
+  .give{font-size:15px;font-weight:700;background:#FBF7EC;border:1px solid #E8DFC5;padding:8px 12px;border-radius:2px;margin:6px 0}
+  .meta{font-size:15px;margin-top:6px}
+  .meta b{font-family:var(--num);font-size:18px}
+  .over{background:#FDF3F2;border:1px solid #F0C9C6;color:var(--full);font-weight:700;padding:8px 12px;border-radius:2px;margin-top:8px}
+  .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  .acts>*{flex:1;min-width:160px}
+  .check{display:flex;gap:10px;align-items:center;font-size:16px;font-weight:700;border:2px solid var(--ok);border-radius:2px;padding:12px;margin-top:14px;cursor:pointer}
+  .check input{width:24px;height:24px;flex:none}
+
+  /* 状況 */
+  .board{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+  .tile{border:1px solid var(--line);border-radius:2px;padding:10px;cursor:default}
+  .tile b{font-family:var(--num);font-size:22px}
+  .tile .t{font-size:12px;color:var(--muted)}
+  .tile .s{font-size:13px;margin-top:4px;font-weight:700}
+  .tile.free .s{color:var(--ok)} .tile.lent .s{color:var(--sign)} .tile.over{border-color:var(--full);background:#FDF3F2} .tile.over .s{color:var(--full)}
+  .tile.off{background:var(--field);color:#A9B0B6}
+  .tile.click{cursor:pointer}
+  .tile .tg{display:block;width:100%;margin-top:8px;border-radius:2px;padding:8px;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer}
+  .tile .tg.stop{border:1px solid var(--full);background:#fff;color:var(--full)}
+  .tile .tg.go{border:1px solid var(--ok);background:var(--ok);color:#fff}
+  .tile .why{font-size:12px;color:var(--full);margin-top:2px}
+  .list{margin-top:16px}
+  .li{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:10px 4px;cursor:pointer;font-size:14px}
+  .li .tm{font-family:var(--num);font-size:16px;font-weight:700;min-width:110px}
+  .li .nm{flex:1}
+  .li.off{color:#A9B0B6}
+  h3{font-size:14px;margin:18px 0 6px}
+
+  /* フロント受付 */
+  .bikesel{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+  .bikesel button{border:1px solid var(--line);border-radius:2px;background:#fff;padding:10px;font-family:inherit;font-size:14px;cursor:pointer;color:var(--ink);text-align:left}
+  .bikesel button b{font-family:var(--num);font-size:20px;display:block}
+  .bikesel button[aria-pressed="true"]{background:var(--sign);border-color:var(--sign);color:#fff}
+  .bikesel button:disabled{background:var(--field);color:#A9B0B6}
+
+  .msg{padding:12px 14px;font-size:14px;border-radius:2px;margin-top:12px}
+  .msg.err{background:#FDF3F2;border:1px solid #F0C9C6;color:var(--full)}
+  .msg.ok{background:#EAF5EE;border:1px solid #BFE0CB;color:var(--ok)}
+  .loading{text-align:center;color:var(--muted);font-size:13px;padding:24px 0}
+  .foot{font-size:12px;margin-top:24px;text-align:right}.foot a{color:var(--muted)}
+  .ov{position:fixed;inset:0;background:rgba(255,255,255,.88);display:none;align-items:center;justify-content:center;flex-direction:column;z-index:9999}
+  .ov.on{display:flex}
+  .ov .sp{width:44px;height:44px;border:4px solid var(--line);border-top-color:var(--sign);border-radius:50%;animation:spin .8s linear infinite}
+  .ov p{margin-top:16px;font-size:14px;font-weight:700}
+  @keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="ov" id="ov"><div class="sp"></div><p id="ov-text">処理しています</p></div>
+<div class="wrap">
+  <div class="bar">フロント専用の画面です。お客様には共有しないでください。</div>
+  <h1><span id="fac" style="font-size:17px;color:inherit;margin:0;font-weight:700"></span> レンタサイクル<span>フロント</span></h1>
+
+  <section id="gate" hidden>
+    <div class="row">
+      <div><label for="pin">合言葉</label><input id="pin" type="password" autocomplete="current-password"></div>
+      <div style="flex:none"><button class="btn" id="pin-go">開く</button></div>
+    </div>
+    <div id="gate-msg"></div>
+  </section>
+
+  <section id="main" hidden>
+    <div class="tabs" role="tablist">
+      <button data-tab="find" aria-selected="true">受付・返却</button>
+      <button data-tab="board" aria-selected="false">貸出状況</button>
+      <button data-tab="new" aria-selected="false">フロントで予約</button>
+    </div>
+
+    <!-- 受付・返却 -->
+    <div id="tab-find">
+      <div class="row">
+        <div><label for="code">お客様の4桁の番号（QRコードはiPadのカメラで読むとこの画面が開きます）</label><input id="code" class="pinin" inputmode="numeric" maxlength="4" placeholder="0000"></div>
+        <div style="flex:none"><button class="btn" id="code-go">呼び出す</button></div>
+      </div>
+      <div id="f-msg"></div>
+      <div id="f-card"></div>
+    </div>
+
+    <!-- 貸出状況 -->
+    <div id="tab-board" hidden>
+      <div class="row"><div style="flex:none"><button class="btn sub" id="board-go">最新にする</button></div></div>
+      <h3>自転車</h3>
+      <p style="font-size:13px;color:#6E767E">整備・故障などで使えない自転車は「受付を止める」を押すと、予約ページに出なくなります。直ったら「受付を再開」を押してください。</p>
+      <div id="b-msg"></div>
+      <div class="board" id="board"></div>
+      <h3>予約・貸出の一覧（昨日〜明日12:00）</h3>
+      <div class="list" id="list"></div>
+    </div>
+
+    <!-- フロントで予約 -->
+    <div id="tab-new" hidden>
+      <div class="row">
+        <div><label for="n-start">利用開始</label><select id="n-start"></select></div>
+        <div><label for="n-hours">利用時間</label><select id="n-hours"></select></div>
+      </div>
+      <label>自転車（複数可）</label>
+      <div class="bikesel" id="n-bikes"></div>
+      <div class="row">
+        <div><label for="n-name">代表者名（カナ）</label><input id="n-name"></div>
+        <div><label for="n-room">部屋番号</label><input id="n-room" inputmode="numeric"></div>
+        <div><label for="n-tel">電話番号</label><input id="n-tel" type="tel"></div>
+      </div>
+      <label class="check" style="border-color:var(--sign)"><input type="checkbox" id="n-agree">利用規約をご案内し、同意をいただきました</label>
+      <label class="check" style="border-color:var(--line);font-weight:500"><input type="checkbox" id="n-lend" checked>このまま貸し出す（すぐに鍵を渡す場合）</label>
+      <div class="acts"><button class="btn" id="n-go">登録する</button></div>
+      <div id="n-msg"></div>
+    </div>
+
+    <p class="foot"><a href="#" id="logout">合言葉を入れ直す</a></p>
+  </section>
+</div>
+
+<script>
+  // ===== GAS APIの呼び出し口（施設ごとに違う。取り違え厳禁）=====
+  const API_URL = '__API_URL__';
+  function api(action, data){
+    return fetch(API_URL, { method:'POST', body: JSON.stringify(Object.assign({ action: action }, data || {})) }).then(r => r.json());
+  }
+  const PIN_KEY = 'cycleStaffPin:' + (location.pathname.split('/')[1] || 'local');
+  let PIN = ''; try { PIN = localStorage.getItem(PIN_KEY) || ''; } catch(e){}
+  const savePin = p => { PIN = p; try { localStorage.setItem(PIN_KEY, p); } catch(e){} };
+  const forgetPin = () => { PIN = ''; try { localStorage.removeItem(PIN_KEY); } catch(e){} };
+  function sapi(action, data){
+    return api(action, Object.assign({ pin: PIN }, data || {})).then(r => {
+      if (r && r.auth === false) { forgetPin(); showGate('合言葉が違うか、変更されました。入れ直してください。'); throw { handled: true }; }
+      return r;
+    });
+  }
+
+  const H = 3600000, M = 60000, J = 9 * H;
+  let CFG = null, SKEW = 0;
+  const $ = id => document.getElementById(id);
+  const pad = n => ('0' + n).slice(-2);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const nowS = () => Date.now() + SKEW;
+  const dayStart = t => t - ((t + J) % (24 * H));
+  const minOfDay = t => Math.floor(((t + J) % (24 * H)) / M);
+  const hm = t => { const d = new Date(t + J); return d.getUTCHours() + ':' + pad(d.getUTCMinutes()); };
+  const dayLabel = t => { const k = Math.round((dayStart(t) - dayStart(nowS())) / (24 * H)); return k === 0 ? '今日' : (k === 1 ? '明日' : (k === -1 ? '昨日' : (new Date(t + J).getUTCMonth() + 1) + '/' + new Date(t + J).getUTCDate())); };
+  const endLimit = s => { const b = dayStart(s); return minOfDay(s) < CFG.cutoff ? b + CFG.cutoff * M : b + CFG.close * M; };
+  const overlay = (on, t) => { $('ov-text').textContent = t || '処理しています'; $('ov').classList.toggle('on', !!on); };
+  const msg = (id, kind, html) => { $(id).innerHTML = html ? '<div class="msg ' + kind + '">' + html + '</div>' : ''; };
+
+  // ---- 合言葉 ----
+  function showGate(m){ $('main').hidden = true; $('gate').hidden = false; $('gate-msg').innerHTML = m ? '<div class="msg err">' + esc(m) + '</div>' : ''; $('pin').focus(); }
+  $('pin-go').onclick = tryPin;
+  $('pin').addEventListener('keydown', e => { if (e.key === 'Enter') tryPin(); });
+  function tryPin(){
+    const p = $('pin').value.trim(); if (!p) return; savePin(p);
+    overlay(true, '確認しています');
+    sapi('staffCheck').then(r => { overlay(false); r && r.ok ? openMain() : showGate((r && r.message) || '確認できませんでした。'); })
+      .catch(e => { overlay(false); if (!e || !e.handled) showGate('通信できませんでした。'); });
+  }
+  $('logout').onclick = e => { e.preventDefault(); forgetPin(); $('pin').value = ''; showGate(''); };
+
+  // ---- タブ ----
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => tab(b.dataset.tab));
+  function tab(t){
+    document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t ? 'true' : 'false'));
+    ['find', 'board', 'new'].forEach(x => $('tab-' + x).hidden = (x !== t));
+    if (t === 'board') { msg('b-msg', '', ''); loadBoard(); }
+    if (t === 'new') initNew();
+  }
+
+  function openMain(){
+    $('gate').hidden = true; $('main').hidden = false;
+    tab('find');
+    const c = new URLSearchParams(location.search).get('c');
+    if (c) { find(c); history.replaceState(null, '', location.pathname); }
+    else $('code').focus();
+  }
+
+  // ---- 受付・返却 ----
+  let CUR = null;
+  $('code-go').onclick = () => { const c = $('code').value.trim(); if (c) find(c); };
+  $('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('code-go').click(); });
+  $('code').addEventListener('input', () => { if (/^\d{4}$/.test($('code').value)) $('code-go').click(); });
+
+  function find(code){
+    msg('f-msg', '', ''); $('f-card').innerHTML = '<div class="loading">呼び出しています</div>';
+    sapi('staffFind', { code: code }).then(r => {
+      if (!r || !r.ok) { $('f-card').innerHTML = ''; msg('f-msg', 'err', esc((r && r.message) || '見つかりません。')); return; }
+      CUR = r.item; renderCard(r.item);
+    }).catch(e => { if (!e || !e.handled) { $('f-card').innerHTML = ''; msg('f-msg', 'err', '通信できませんでした。'); } });
+  }
+
+  function renderCard(i){
+    const res = i.status === '予約済', lent = i.status === '貸出中', late = i.status === '未受取';
+    const cls = i.overdue ? 's-over' : (lent ? 's-lent' : (res ? 's-res' : ''));
+    const stc = lent ? 'lent' : (res ? 'res' : 'off');
+    let h = '<div class="card ' + cls + '">'
+      + '<div class="top"><span class="id">' + esc(i.id) + '　番号 ' + esc(i.pin) + '</span><span class="st ' + stc + '">' + esc(i.status) + '</span></div>'
+      + '<div class="bikesbig">No.' + i.bikes.map(esc).join('・No.') + '<small>' + i.bikes.length + '台</small></div>';
+    if (res || late) h += '<div class="give">No.' + i.bikes.map(esc).join('・No.') + ' の鍵と、ヘルメット' + i.bikes.length + '個をお渡しください</div>';
+    if (lent) h += '<div class="give">鍵' + i.bikes.length + '本とヘルメット' + i.bikes.length + '個を受け取り、自転車とヘルメットを点検してください</div>';
+    h += '<div class="meta">' + esc(i.name) + ' 様　部屋 <b>' + esc(i.room || '—') + '</b>　TEL ' + esc(i.tel || '—') + '</div>'
+      + '<div class="meta">利用 <b>' + dayLabel(i.start) + ' ' + hm(i.start) + '〜' + hm(i.end) + '</b>' + (i.lentAt ? '　貸出 ' + hm(i.lentAt) : '') + (i.returnedAt ? '　返却 ' + hm(i.returnedAt) : '') + '</div>';
+    if (i.overdue) h += '<div class="over">返却予定を ' + i.overdue + ' 分過ぎています。お客様にご連絡ください。</div>';
+    if (late) h += '<div class="over" style="background:#FBF7EC;color:#8A5A00;border-color:#E8DFC5">受取時間を過ぎたため自動で取り消されています。自転車が空いていれば、このまま貸し出せます。</div>';
+    if (i.note) h += '<div class="meta" style="font-size:13px;color:#6E767E">備考：' + esc(i.note) + '</div>';
+
+    if (res || late) {
+      h += '<div class="acts"><button class="btn ok" id="a-lend">貸し出す</button>' + (res ? '<button class="btn red" id="a-cancel">キャンセル</button>' : '') + '</div>';
+    }
+    if (lent) {
+      h += '<label class="check"><input type="checkbox" id="a-insp">自転車とヘルメットを点検しました（故障・破損なし）</label>'
+        + '<div class="acts"><button class="btn ok" id="a-return" disabled>返却完了</button></div>'
+        + '<p style="font-size:13px;color:#6E767E;margin-top:8px">故障・破損・紛失があった場合は、身分証明書を確認してコピーを取り、その旨を備考に残してから返却完了にしてください。</p>';
+    }
+    if ((res || lent) && i.extendable > 0) {
+      let o = ''; for (let k = 1; k <= i.extendable; k++) o += '<option value="' + k + '">' + k + '時間延長（〜' + hm(i.end + k * H) + '）</option>';
+      h += '<div class="acts"><select id="a-exh">' + o + '</select><button class="btn sub" id="a-ext">延長する</button></div>';
+    } else if (res || lent) {
+      h += '<p style="font-size:13px;color:#6E767E;margin-top:8px">後に予約があるか返却期限のため、延長はできません。</p>';
+    }
+    h += '</div>';
+    $('f-card').innerHTML = h;
+
+    if ($('a-lend')) $('a-lend').onclick = () => act('staffLend', { id: i.id }, '貸し出しています', r => 'No.' + r.bikes.join('・No.') + ' を貸し出しました。返却予定 ' + hm(r.end));
+    if ($('a-cancel')) $('a-cancel').onclick = () => { if (confirm(i.id + ' をキャンセルしますか？')) act('staffCancel', { id: i.id }, 'キャンセルしています', () => 'キャンセルしました。'); };
+    if ($('a-insp')) $('a-insp').onchange = () => { $('a-return').disabled = !$('a-insp').checked; };
+    if ($('a-return')) $('a-return').onclick = () => act('staffReturn', { id: i.id, inspected: $('a-insp').checked }, '返却しています', () => '返却を完了しました。');
+    if ($('a-ext')) $('a-ext').onclick = () => act('staffExtend', { id: i.id, hours: Number($('a-exh').value) }, '延長しています', r => '返却予定を ' + hm(r.end) + ' に延長しました。');
+  }
+
+  function act(action, data, busy, okText){
+    overlay(true, busy);
+    sapi(action, data).then(r => {
+      overlay(false);
+      if (!r || !r.ok) { msg('f-msg', 'err', esc((r && r.message) || '処理できませんでした。')); return; }
+      msg('f-msg', 'ok', esc(okText(r)));
+      return sapi('staffFind', { code: data.id }).then(x => { if (x && x.ok) { CUR = x.item; renderCard(x.item); } });
+    }).catch(e => { overlay(false); if (!e || !e.handled) msg('f-msg', 'err', '通信できませんでした。状態を呼び出し直して確認してください。'); });
+  }
+
+  // ---- 貸出状況 ----
+  $('board-go').onclick = loadBoard;
+  function loadBoard(){
+    $('board').innerHTML = '<div class="loading">読み込み中</div>'; $('list').innerHTML = '';
+    sapi('staffList').then(r => {
+      if (!r || !r.ok) { $('board').innerHTML = '<div class="msg err">' + esc((r && r.message) || '読み込めませんでした。') + '</div>'; return; }
+      SKEW = r.now - Date.now();
+      $('board').innerHTML = r.bikes.map(b => {
+        let cls = 'free', s = '空き', target = '';
+        if (!b.active) { cls = 'off'; s = '受付停止中'; }
+        else if (b.lent) { cls = b.lent.overdue ? 'over' : 'lent'; s = (b.lent.overdue ? '返却遅れ ' + b.lent.overdue + '分' : '貸出中 〜' + hm(b.lent.end)) + '<br><span style="font-weight:400">' + esc(b.lent.name) + '</span>'; target = b.lent.id; }
+        else if (b.next) { s = '空き<br><span style="font-weight:400;color:#6E767E">次の予約 ' + dayLabel(b.next.start) + ' ' + hm(b.next.start) + '</span>'; target = b.next.id; }
+        return '<div class="tile ' + cls + (target ? ' click' : '') + '"' + (target ? ' data-id="' + esc(target) + '"' : '') + '><b>No.' + esc(b.no) + '</b> <span class="t">' + esc(b.type) + '</span><div class="s">' + s + '</div>'
+          + (!b.active && b.note ? '<div class="why">' + esc(b.note) + '</div>' : '')
+          + '<button class="tg ' + (b.active ? 'stop' : 'go') + '" data-bike="' + esc(b.no) + '" data-on="' + (b.active ? '0' : '1') + '">' + (b.active ? '受付を止める' : '受付を再開') + '</button></div>';
+      }).join('');
+      const off = s => s !== '予約済' && s !== '貸出中';
+      $('list').innerHTML = r.items.length ? r.items.map(i =>
+        '<div class="li' + (off(i.status) ? ' off' : '') + '" data-id="' + esc(i.id) + '"><span class="tm">' + dayLabel(i.start) + ' ' + hm(i.start) + '〜' + hm(i.end) + '</span>'
+        + '<span class="nm">' + esc(i.name) + ' 様（' + esc(i.room || '—') + '）No.' + i.bikes.map(esc).join('・') + '</span>'
+        + '<span class="st ' + (i.status === '貸出中' ? 'lent' : (i.status === '予約済' ? 'res' : 'off')) + '"' + (i.overdue ? ' style="color:#B3261E;border-color:#F0C9C6;background:#FDF3F2"' : '') + '>' + (i.overdue ? '返却遅れ' : esc(i.status)) + '</span></div>'
+      ).join('') : '<div class="loading">予約はありません</div>';
+      document.querySelectorAll('[data-id]').forEach(el => el.onclick = () => { tab('find'); find(el.dataset.id); });
+      document.querySelectorAll('[data-bike]').forEach(b => b.onclick = ev => { ev.stopPropagation(); toggleBike(b.dataset.bike, b.dataset.on === '1'); });
+    }).catch(e => { if (!e || !e.handled) $('board').innerHTML = '<div class="msg err">通信できませんでした。</div>'; });
+  }
+
+  // ---- 自転車ごとの受付停止・再開 ----
+  function toggleBike(no, on){
+    let note = '';
+    if (!on) {
+      const v = prompt('No.' + no + ' の予約受付を止めます。\n理由をひとこと（例：パンク修理中）。空欄でも構いません。', '');
+      if (v === null) return;
+      note = v.trim();
+    } else if (!confirm('No.' + no + ' の予約受付を再開しますか？')) return;
+    overlay(true, on ? '再開しています' : '止めています');
+    sapi('staffSetBike', { no: no, active: on, note: note }).then(r => {
+      overlay(false);
+      if (!r || !r.ok) { msg('b-msg', 'err', esc((r && r.message) || '変更できませんでした。')); return; }
+      let t = 'No.' + esc(r.no) + ' の予約受付を' + (r.active ? '再開しました。' : '止めました。予約ページに表示されなくなります。');
+      if (r.affected && r.affected.length) {
+        t += '<br><b>この自転車を使う予約が残っています。</b>別の自転車への振り替えか、お客様へのご連絡をお願いします。<br>'
+          + r.affected.map(a => esc(a.id) + '　' + esc(a.name) + ' 様（' + esc(a.room || '—') + '）' + dayLabel(a.start) + ' ' + hm(a.start) + '〜' + hm(a.end) + '　' + esc(a.status)).join('<br>');
+        msg('b-msg', 'err', t);
+      } else msg('b-msg', 'ok', t);
+      return api('config').then(c => { if (c && c.ok) CFG = c; }).then(loadBoard);
+    }).catch(e => { overlay(false); if (!e || !e.handled) msg('b-msg', 'err', '通信できませんでした。'); });
+  }
+
+  // ---- フロントで予約 ----
+  let BUSY = {}, NSEL = new Set(), NOPTS = [];
+  function initNew(){
+    msg('n-msg', '', '');
+    api('availability').then(r => {
+      if (!r || !r.ok) return;
+      BUSY = r.busy || {}; SKEW = r.now - Date.now(); CFG.windowEnd = r.windowEnd;
+      const now = nowS(); NOPTS = [];
+      const md = minOfDay(now);
+      if (md >= CFG.open && md < CFG.close && endLimit(now) - now >= H) NOPTS.push({ v: 'now', t: now, label: '今から（' + hm(now) + '〜）' });
+      for (let t = Math.ceil(now / H) * H; t < CFG.windowEnd; t += H) {
+        const m = minOfDay(t);
+        if (m < CFG.open || m >= CFG.close || endLimit(t) - t < H) continue;
+        NOPTS.push({ v: String(t), t: t, label: dayLabel(t) + ' ' + hm(t) + '〜' });
+      }
+      $('n-start').innerHTML = NOPTS.map(o => '<option value="' + o.v + '">' + o.label + '</option>').join('') || '<option value="">いまは受付できません</option>';
+      nHours();
+    });
+  }
+  const nStart = () => { const o = NOPTS.find(x => x.v === $('n-start').value); return o ? (o.v === 'now' ? nowS() : o.t) : null; };
+  function nHours(){
+    const s = nStart(); if (s == null) { $('n-hours').innerHTML = ''; nBikes(); return; }
+    const max = Math.min(CFG.maxHours, Math.floor((endLimit(s) - s) / H));
+    let h = ''; for (let i = 1; i <= max; i++) h += '<option value="' + i + '">' + i + '時間（〜' + hm(s + i * H) + '）</option>';
+    $('n-hours').innerHTML = h; $('n-hours').value = String(max); nBikes();
+  }
+  function nBikes(){
+    const s = nStart(), e = s == null ? null : s + (Number($('n-hours').value) || 0) * H;
+    $('n-bikes').innerHTML = CFG.bikes.map(b => {
+      const ok = s != null && !(BUSY[b.no] || []).some(iv => iv[0] < e && s < iv[1]);
+      if (!ok) NSEL.delete(b.no);
+      return '<button data-no="' + esc(b.no) + '" aria-pressed="' + (NSEL.has(b.no) ? 'true' : 'false') + '"' + (ok ? '' : ' disabled') + '><b>No.' + esc(b.no) + '</b>' + esc(b.type) + (ok ? '' : '（予約あり）') + '</button>';
+    }).join('');
+    document.querySelectorAll('#n-bikes button').forEach(b => b.onclick = () => { const n = b.dataset.no; NSEL.has(n) ? NSEL.delete(n) : NSEL.add(n); nBikes(); });
+  }
+  $('n-start').onchange = nHours; $('n-hours').onchange = nBikes;
+  $('n-go').onclick = () => {
+    if (!NSEL.size) { msg('n-msg', 'err', '自転車を選んでください。'); return; }
+    if (!$('n-name').value.trim()) { msg('n-msg', 'err', '代表者名を入れてください。'); return; }
+    if (!$('n-agree').checked) { msg('n-msg', 'err', '利用規約をご案内し、同意を得たらチェックしてください。'); return; }
+    overlay(true, '登録しています');
+    sapi('staffCreate', { payload: { start: $('n-start').value === 'now' ? 'now' : Number($('n-start').value), hours: Number($('n-hours').value),
+      bikes: [...NSEL], name: $('n-name').value.trim(), room: $('n-room').value.trim(), tel: $('n-tel').value.trim(),
+      agreed: $('n-agree').checked, lendNow: $('n-lend').checked } }).then(r => {
+      overlay(false);
+      if (!r || !r.ok) { msg('n-msg', 'err', esc((r && r.message) || '登録できませんでした。')); initNew(); return; }
+      NSEL.clear(); ['n-name', 'n-room', 'n-tel'].forEach(id => $(id).value = ''); $('n-agree').checked = false;
+      msg('n-msg', 'ok', esc(r.id) + '（番号 ' + esc(r.pin) + '）で登録しました。' + (r.lent ? 'No.' + r.bikes.join('・No.') + ' を貸し出しました。' : (r.lendMessage ? '貸出はできませんでした：' + esc(r.lendMessage) : '')));
+      initNew();
+    }).catch(e => { overlay(false); if (!e || !e.handled) msg('n-msg', 'err', '通信できませんでした。'); });
+  };
+
+  // ---- 起動 ----
+  api('config').then(c => {
+    if (!c || !c.ok) throw 0;
+    CFG = c; SKEW = c.now - Date.now();
+    $('fac').textContent = c.facility;
+    if (!PIN) { showGate(''); return; }
+    overlay(true, '確認しています');
+    sapi('staffCheck').then(r => { overlay(false); r && r.ok ? openMain() : showGate((r && r.message) || ''); })
+      .catch(e => { overlay(false); if (!e || !e.handled) showGate('通信できませんでした。再読み込みしてください。'); });
+  }).catch(() => { document.querySelector('.wrap').insertAdjacentHTML('beforeend', '<div class="msg err">読み込めませんでした。再読み込みしてください。</div>'); });
+</script>
+</body>
+</html>
