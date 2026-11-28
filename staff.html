@@ -180,6 +180,8 @@
   const hm = t => { const d = new Date(t + J); return d.getUTCHours() + ':' + pad(d.getUTCMinutes()); };
   const dayLabel = t => { const k = Math.round((dayStart(t) - dayStart(nowS())) / (24 * H)); return k === 0 ? '今日' : (k === 1 ? '明日' : (k === -1 ? '昨日' : (new Date(t + J).getUTCMonth() + 1) + '/' + new Date(t + J).getUTCDate())); };
   const endLimit = s => { const b = dayStart(s); return minOfDay(s) < CFG.cutoff ? b + CFG.cutoff * M : b + CFG.close * M; };
+  const frontLimit = s => dayStart(s) + CFG.close * M; // フロントでの受付・延長は営業終了まで（連泊の方など）
+  const dur = ms => { const m = Math.round(ms / M), h = Math.floor(m / 60), r = m % 60; return (h ? h + '時間' : '') + (r ? r + '分' : ''); };
   const overlay = (on, t) => { $('ov-text').textContent = t || '処理しています'; $('ov').classList.toggle('on', !!on); };
   const msg = (id, kind, html) => { $(id).innerHTML = html ? '<div class="msg ' + kind + '">' + html + '</div>' : ''; };
 
@@ -249,12 +251,13 @@
         + '<div class="acts"><button class="btn ok" id="a-return" disabled>返却完了</button></div>'
         + '<p style="font-size:13px;color:#6E767E;margin-top:8px">故障・破損・紛失があった場合は、身分証明書を確認してコピーを取り、その旨を備考に残してから返却完了にしてください。</p>';
     }
-    if ((res || lent) && i.extendable > 0) {
-      let o = ''; for (let k = 1; k <= i.extendable; k++) o += '<option value="' + k + '">' + k + '時間延長（〜' + hm(i.end + k * H) + '）</option>';
+    if ((res || lent) && (i.extend || []).length) {
+      const o = i.extend.map(e => '<option value="' + e + '">' + hm(e) + 'まで延長（+' + dur(e - i.end) + '）</option>').join('');
       h += '<div class="acts"><select id="a-exh">' + o + '</select><button class="btn sub" id="a-ext">延長する</button></div>';
     } else if (res || lent) {
       h += '<p style="font-size:13px;color:#6E767E;margin-top:8px">後に予約があるか返却期限のため、延長はできません。</p>';
     }
+    if (res || lent || late) h += '<div class="acts"><button class="btn sub" id="a-swap">自転車を変更する</button></div><div id="swap"></div>';
     h += '</div>';
     $('f-card').innerHTML = h;
 
@@ -262,7 +265,25 @@
     if ($('a-cancel')) $('a-cancel').onclick = () => { if (confirm(i.id + ' をキャンセルしますか？')) act('staffCancel', { id: i.id }, 'キャンセルしています', () => 'キャンセルしました。'); };
     if ($('a-insp')) $('a-insp').onchange = () => { $('a-return').disabled = !$('a-insp').checked; };
     if ($('a-return')) $('a-return').onclick = () => act('staffReturn', { id: i.id, inspected: $('a-insp').checked }, '返却しています', () => '返却を完了しました。');
-    if ($('a-ext')) $('a-ext').onclick = () => act('staffExtend', { id: i.id, hours: Number($('a-exh').value) }, '延長しています', r => '返却予定を ' + hm(r.end) + ' に延長しました。');
+    if ($('a-ext')) $('a-ext').onclick = () => act('staffExtend', { id: i.id, end: Number($('a-exh').value) }, '延長しています', r => '返却予定を ' + hm(r.end) + ' に延長しました。');
+    if ($('a-swap')) $('a-swap').onclick = () => openSwap(i);
+  }
+
+  // ---- 自転車の変更（受付停止・故障時の振り替え）。台数は変えない ----
+  function openSwap(i){
+    $('swap').innerHTML = '<div class="loading">空いている自転車を確認しています</div>';
+    sapi('staffCandidates', { id: i.id }).then(r => {
+      if (!r || !r.ok) { $('swap').innerHTML = '<div class="msg err">' + esc((r && r.message) || '確認できませんでした。') + '</div>'; return; }
+      const pick = new Set(r.bikes.filter(b => b.mine && b.free).map(b => b.no));
+      const draw = () => {
+        $('swap').innerHTML = '<label>変更後の自転車を' + r.count + '台選んでください（現在：No.' + i.bikes.map(esc).join('・No.') + '）</label><div class="bikesel">'
+          + r.bikes.map(b => '<button data-sw="' + esc(b.no) + '" aria-pressed="' + (pick.has(b.no) ? 'true' : 'false') + '"' + (b.free ? '' : ' disabled') + '><b>No.' + esc(b.no) + '</b>' + esc(b.type) + (b.free ? (b.mine ? '（現在）' : '') : '（使用中）') + '</button>').join('')
+          + '</div><div class="acts"><button class="btn" id="sw-go"' + (pick.size === r.count ? '' : ' disabled') + '>この自転車に変更する</button></div>';
+        document.querySelectorAll('[data-sw]').forEach(b => b.onclick = () => { const n = b.dataset.sw; pick.has(n) ? pick.delete(n) : pick.add(n); draw(); });
+        $('sw-go').onclick = () => act('staffReassign', { id: i.id, bikes: [...pick] }, '変更しています', x => 'No.' + x.from.join('・No.') + ' → No.' + x.bikes.join('・No.') + ' に変更しました。鍵とヘルメットをお間違えのないようお渡しください。');
+      };
+      draw();
+    }).catch(e => { if (!e || !e.handled) $('swap').innerHTML = '<div class="msg err">通信できませんでした。</div>'; });
   }
 
   function act(action, data, busy, okText){
@@ -316,9 +337,10 @@
       if (!r || !r.ok) { msg('b-msg', 'err', esc((r && r.message) || '変更できませんでした。')); return; }
       let t = 'No.' + esc(r.no) + ' の予約受付を' + (r.active ? '再開しました。' : '止めました。予約ページに表示されなくなります。');
       if (r.affected && r.affected.length) {
-        t += '<br><b>この自転車を使う予約が残っています。</b>別の自転車への振り替えか、お客様へのご連絡をお願いします。<br>'
-          + r.affected.map(a => esc(a.id) + '　' + esc(a.name) + ' 様（' + esc(a.room || '—') + '）' + dayLabel(a.start) + ' ' + hm(a.start) + '〜' + hm(a.end) + '　' + esc(a.status)).join('<br>');
+        t += '<br><b>この自転車を使う予約が残っています。</b>下の予約を押して「自転車を変更する」から振り替えてください。<br>'
+          + r.affected.map(a => '<a href="#" data-open="' + esc(a.id) + '" style="color:inherit">' + esc(a.id) + '　' + esc(a.name) + ' 様（' + esc(a.room || '—') + '）' + dayLabel(a.start) + ' ' + hm(a.start) + '〜' + hm(a.end) + '　' + esc(a.status) + '</a>').join('<br>');
         msg('b-msg', 'err', t);
+        document.querySelectorAll('[data-open]').forEach(el => el.onclick = ev => { ev.preventDefault(); tab('find'); find(el.dataset.open); });
       } else msg('b-msg', 'ok', t);
       return api('config').then(c => { if (c && c.ok) CFG = c; }).then(loadBoard);
     }).catch(e => { overlay(false); if (!e || !e.handled) msg('b-msg', 'err', '通信できませんでした。'); });
@@ -333,10 +355,10 @@
       BUSY = r.busy || {}; SKEW = r.now - Date.now(); CFG.windowEnd = r.windowEnd;
       const now = nowS(); NOPTS = [];
       const md = minOfDay(now);
-      if (md >= CFG.open && md < CFG.close && endLimit(now) - now >= H) NOPTS.push({ v: 'now', t: now, label: '今から（' + hm(now) + '〜）' });
+      if (md >= CFG.open && md < CFG.close && frontLimit(now) - now >= 15 * M) NOPTS.push({ v: 'now', t: now, label: '今から（' + hm(now) + '〜）' });
       for (let t = Math.ceil(now / H) * H; t < CFG.windowEnd; t += H) {
         const m = minOfDay(t);
-        if (m < CFG.open || m >= CFG.close || endLimit(t) - t < H) continue;
+        if (m < CFG.open || m >= CFG.close || frontLimit(t) - t < H) continue;
         NOPTS.push({ v: String(t), t: t, label: dayLabel(t) + ' ' + hm(t) + '〜' });
       }
       $('n-start').innerHTML = NOPTS.map(o => '<option value="' + o.v + '">' + o.label + '</option>').join('') || '<option value="">いまは受付できません</option>';
@@ -346,14 +368,18 @@
   const nStart = () => { const o = NOPTS.find(x => x.v === $('n-start').value); return o ? (o.v === 'now' ? nowS() : o.t) : null; };
   function nHours(){
     const s = nStart(); if (s == null) { $('n-hours').innerHTML = ''; nBikes(); return; }
-    const max = Math.min(CFG.maxHours, Math.floor((endLimit(s) - s) / H));
+    const lim = frontLimit(s);
+    const max = Math.min(CFG.maxHours, Math.floor((lim - s) / H));
     let h = ''; for (let i = 1; i <= max; i++) h += '<option value="' + i + '">' + i + '時間（〜' + hm(s + i * H) + '）</option>';
-    $('n-hours').innerHTML = h; $('n-hours').value = String(max); nBikes();
+    if (lim - s > max * H && lim - s < CFG.maxHours * H && lim - s - max * H >= 15 * M) h += '<option value="limit">' + hm(lim) + 'まで（' + dur(lim - s) + '）</option>';
+    $('n-hours').innerHTML = h;
+    const vals = [...$('n-hours').options].map(o => o.value); $('n-hours').value = vals[vals.length - 1] || ''; nBikes();
   }
   function nBikes(){
-    const s = nStart(), e = s == null ? null : s + (Number($('n-hours').value) || 0) * H;
+    const s = nStart(), v = $('n-hours').value;
+    const e = (s == null || !v) ? null : (v === 'limit' ? Math.min(frontLimit(s), s + CFG.maxHours * H) : s + Number(v) * H);
     $('n-bikes').innerHTML = CFG.bikes.map(b => {
-      const ok = s != null && !(BUSY[b.no] || []).some(iv => iv[0] < e && s < iv[1]);
+      const ok = s != null && e != null && !(BUSY[b.no] || []).some(iv => iv[0] < e && s < iv[1]);
       if (!ok) NSEL.delete(b.no);
       return '<button data-no="' + esc(b.no) + '" aria-pressed="' + (NSEL.has(b.no) ? 'true' : 'false') + '"' + (ok ? '' : ' disabled') + '><b>No.' + esc(b.no) + '</b>' + esc(b.type) + (ok ? '' : '（予約あり）') + '</button>';
     }).join('');
@@ -365,7 +391,7 @@
     if (!$('n-name').value.trim()) { msg('n-msg', 'err', '代表者名を入れてください。'); return; }
     if (!$('n-agree').checked) { msg('n-msg', 'err', '利用規約をご案内し、同意を得たらチェックしてください。'); return; }
     overlay(true, '登録しています');
-    sapi('staffCreate', { payload: { start: $('n-start').value === 'now' ? 'now' : Number($('n-start').value), hours: Number($('n-hours').value),
+    sapi('staffCreate', { payload: { start: $('n-start').value === 'now' ? 'now' : Number($('n-start').value), hours: $('n-hours').value === 'limit' ? 'limit' : Number($('n-hours').value),
       bikes: [...NSEL], name: $('n-name').value.trim(), room: $('n-room').value.trim(), tel: $('n-tel').value.trim(),
       agreed: $('n-agree').checked, lendNow: $('n-lend').checked } }).then(r => {
       overlay(false);

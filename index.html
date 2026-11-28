@@ -92,6 +92,13 @@
   .card .ex{border:1px solid var(--accent);background:transparent;color:var(--accent)}
   .card .cx{border:1px solid var(--line);background:transparent;color:var(--muted)}
   .hint{font-size:12px;color:var(--muted);margin-top:8px;text-align:left}
+  .card.late{border-color:var(--ng)}
+  .card.late .st{background:var(--ng);color:var(--on-accent)}
+  .card .latemsg{font-size:14px;text-align:left;margin-top:12px;color:var(--ink)}
+  .card .dismiss{border:1px solid var(--line);background:transparent;color:var(--muted)}
+  .lookup{margin-top:12px}
+  .lookup .row{margin-top:4px}
+  .go.sub{background:transparent;border:1px solid var(--accent);color:var(--accent);padding:12px;margin-top:12px;font-size:14px}
   .foot{font-size:12px;color:var(--muted);margin-top:32px;text-align:center}
   .loading{text-align:center;color:var(--muted);font-size:13px;padding:24px 0}
 
@@ -117,6 +124,16 @@
     <h2>あなたのご予約<span class="en">Your reservation</span></h2>
     <div id="mine-list"></div>
   </section>
+
+  <details class="lookup" id="lookup">
+    <summary>別のスマホ・アプリで予約した方 <span class="en">Booked on another device or app?</span></summary>
+    <div class="row">
+      <div><label for="lk-pin">4桁の番号 <span class="en">Number</span></label><input id="lk-pin" inputmode="numeric" maxlength="4" placeholder="0000"></div>
+      <div><label for="lk-tel">電話番号の下4桁 <span class="en">Last 4 digits of phone</span></label><input id="lk-tel" inputmode="numeric" maxlength="4" placeholder="5678"></div>
+    </div>
+    <button class="go sub" id="lk-go">予約を表示する / Show my reservation</button>
+    <div id="lk-msg"></div>
+  </details>
 
   <!-- 予約する -->
   <section id="book">
@@ -199,7 +216,7 @@
   function startOptions(){
     const now = nowS(), out = [];
     const md = minOfDay(now);
-    if (md >= CFG.open && md < CFG.close && endLimit(now) - now >= H) out.push({ v: 'now', t: now, label: '今から（' + hm(now) + '〜） / Now' });
+    if (md >= CFG.open && md < CFG.close && endLimit(now) - now >= 15 * M) out.push({ v: 'now', t: now, label: '今から（' + hm(now) + '〜） / Now' });
     for (let t = Math.ceil(now / H) * H; t < CFG.windowEnd; t += H) {
       const m = minOfDay(t);
       if (m < CFG.open || m >= CFG.close || endLimit(t) - t < H) continue;
@@ -219,21 +236,31 @@
   function fillHours(){
     const s = curStart(), keep = $('hours').value;
     if (s == null) { $('hours').innerHTML = ''; render(); return; }
-    const max = Math.min(CFG.maxHours, Math.floor((endLimit(s) - s) / H));
+    const lim = endLimit(s);
+    const max = Math.min(CFG.maxHours, Math.floor((lim - s) / H));
     let h = '';
     for (let i = 1; i <= max; i++) h += '<option value="' + i + '">' + i + '時間（〜' + hm(s + i * H) + '）</option>';
+    // 返却期限まで1時間に満たない端数があり、5時間の上限内なら「期限まで」を選べるようにする（11時台・22時台など）
+    if (lim - s > max * H && lim - s < CFG.maxHours * H && lim - s - max * H >= 15 * M) h += '<option value="limit">' + hm(lim) + 'まで（' + dur(lim - s) + '） / Until ' + hm(lim) + '</option>';
     $('hours').innerHTML = h;
-    if (keep && Number(keep) <= max) $('hours').value = keep; else $('hours').value = String(max);
+    const vals = [...$('hours').options].map(o => o.value);
+    $('hours').value = vals.indexOf(keep) >= 0 ? keep : vals[vals.length - 1];
     $('limitNote').textContent = '返却は' + hm(endLimit(s)) + 'までです。 / Return by ' + hm(endLimit(s)) + '.';
     render();
   }
 
   const freeFor = (no, s, e) => !(BUSY[no] || []).some(iv => iv[0] < e && s < iv[1]);
+  const dur = ms => { const m = Math.round(ms / M), h = Math.floor(m / 60), r = m % 60; return (h ? h + '時間' : '') + (r ? r + '分' : ''); };
+  function curEnd(s){
+    const v = $('hours').value;
+    if (s == null || !v) return null;
+    return v === 'limit' ? Math.min(endLimit(s), s + CFG.maxHours * H) : s + Number(v) * H;
+  }
 
   // ---- 自転車の選択と空き状況 ----
   function render(){
-    const s = curStart(), hours = Number($('hours').value) || 0;
-    const e = s == null ? null : s + hours * H;
+    const s = curStart();
+    const e = curEnd(s);
     const types = [];
     CFG.bikes.forEach(b => { if (types.indexOf(b.type) < 0) types.push(b.type); });
     let html = '';
@@ -243,7 +270,7 @@
         + (first.photo ? '<img class="tphoto" src="' + esc(first.photo) + '" alt="' + esc(tp) + '" loading="lazy">' : '')
         + '<div class="tname">' + esc(tp) + (first.typeEn ? '<span class="en">' + esc(first.typeEn) + '</span>' : '') + '</div><div class="bikes">';
       CFG.bikes.filter(b => b.type === tp).forEach(b => {
-        const ok = s != null && freeFor(b.no, s, e);
+        const ok = s != null && e != null && freeFor(b.no, s, e);
         if (!ok) sel.delete(b.no);
         html += '<button class="bike" data-no="' + esc(b.no) + '" aria-pressed="' + (sel.has(b.no) ? 'true' : 'false') + '"' + (ok ? '' : ' disabled') + '>'
           + '<b>No.' + esc(b.no) + '</b><small>' + (ok ? '空き / Free' : '予約あり / Booked') + '</small></button>';
@@ -254,9 +281,9 @@
     document.querySelectorAll('.bike').forEach(b => b.onclick = () => { const n = b.dataset.no; sel.has(n) ? sel.delete(n) : sel.add(n); render(); });
     renderGrid();
     const list = [...sel].sort((a, b) => Number(a) - Number(b) || (a < b ? -1 : 1));
-    $('sum').innerHTML = (s == null || !list.length)
+    $('sum').innerHTML = (s == null || e == null || !list.length)
       ? '<span class="dim">自転車を選んでください / Please choose bicycles</span>'
-      : dayLabel(s) + ' ' + hm(s) + '〜' + hm(e) + '（' + hours + '時間）<br>No.' + list.map(esc).join('・No.') + '　' + list.length + '台 / ' + list.length + ' bike(s)';
+      : dayLabel(s) + ' ' + hm(s) + '〜' + hm(e) + '（' + dur(e - s) + '）<br>No.' + list.map(esc).join('・No.') + '　' + list.length + '台 / ' + list.length + ' bike(s)';
     validate();
   }
 
@@ -284,7 +311,7 @@
   }
 
   function validate(){
-    const ok = curStart() != null && sel.size > 0 && $('name').value.trim() && $('room').value.trim()
+    const ok = curStart() != null && curEnd(curStart()) != null && sel.size > 0 && $('name').value.trim() && $('room').value.trim()
       && $('tel').value.replace(/\D/g, '').length >= 8 && $('agree').checked;
     $('go').disabled = !ok;
   }
@@ -293,18 +320,29 @@
   $('start').addEventListener('change', fillHours);
   $('hours').addEventListener('change', render);
 
-  function loadBusy(){
-    return api('availability').then(r => { if (r && r.ok) { BUSY = r.busy || {}; SKEW = r.now - Date.now(); CFG.windowEnd = r.windowEnd; } });
+  // ---- 読み込み（設定・空き状況・この端末の予約を1回の通信で）----
+  function refresh(first){
+    return api('init', { tokens: getTokens() }).then(c => {
+      if (!c || !c.ok) throw 0;
+      CFG = c; BUSY = c.busy || {}; SKEW = c.now - Date.now();
+      if (first) {
+        $('fac').textContent = c.facility; $('facEn').textContent = c.facilityEn; $('tel-fac').textContent = c.tel;
+        document.title = c.facility + ' レンタサイクル予約 / Bicycle Rental';
+        renderTerms(c.terms || {});
+      }
+      fillStart();
+      renderMine(c.items || []);
+    });
   }
 
   // ---- 予約する ----
   $('go').onclick = () => {
-    const s = $('start').value, hours = Number($('hours').value);
-    if (!s || !sel.size) return;
+    const s = $('start').value, hv = $('hours').value;
+    if (!s || !hv || !sel.size) return;
     $('go').disabled = true;
     overlay(true, '予約しています / Reserving');
     $('msg').innerHTML = '';
-    api('create', { payload: { start: s === 'now' ? 'now' : Number(s), hours: hours, bikes: [...sel],
+    api('create', { payload: { start: s === 'now' ? 'now' : Number(s), hours: hv === 'limit' ? 'limit' : Number(hv), bikes: [...sel],
         name: $('name').value.trim(), room: $('room').value.trim(), tel: $('tel').value.trim(), agree: $('agree').checked } })
       .then(r => {
         overlay(false);
@@ -312,61 +350,82 @@
           const t = getTokens(); t.push(r.token); setTokens(t);
           sel.clear();
           $('msg').innerHTML = '<div class="msg ok">ご予約が完了しました。上の番号またはQRコードを、フロントでお見せください。<br>Your reservation is complete. Please show the number or QR code above at the front desk.</div>';
-          return loadBusy().then(() => { fillStart(); return loadMine(); }).then(() => { window.scrollTo({ top: 0, behavior: 'smooth' }); });
+          return refresh().then(() => { window.scrollTo({ top: 0, behavior: 'smooth' }); });
         }
         $('msg').innerHTML = '<div class="msg err">' + esc((r && r.message) || 'エラーが発生しました。 / An error occurred.') + '</div>';
-        return loadBusy().then(() => { fillStart(); });
+        return refresh();
       })
       .catch(() => { overlay(false); validate(); $('msg').innerHTML = '<div class="msg err">通信できませんでした。もう一度お試しください。 / Connection failed. Please try again.</div>'; });
   };
 
-  // ---- あなたの予約（番号とQR、延長、キャンセル）----
-  function loadMine(){
-    const tokens = getTokens();
-    if (!tokens.length) { $('mine').hidden = true; return Promise.resolve(); }
-    return api('mine', { tokens: tokens }).then(r => {
-      if (!r || !r.ok) return;
-      const active = (r.items || []).filter(i => i.status === '予約済' || i.status === '貸出中');
-      setTokens(active.map(i => i.token)); // 終わった予約は端末から消す
-      if (!active.length) { $('mine').hidden = true; return; }
-      $('mine').hidden = false;
-      $('mine-list').innerHTML = active.map(i => {
-        const lent = i.status === '貸出中';
-        let ex = '';
-        if (i.extendable > 0) {
-          let o = ''; for (let k = 1; k <= i.extendable; k++) o += '<option value="' + k + '">' + k + '時間延長 / +' + k + 'h（〜' + hm(i.end + k * H) + '）</option>';
-          ex = '<select data-ex="' + esc(i.token) + '">' + o + '</select><button class="ex" data-exgo="' + esc(i.token) + '">延長する / Extend</button>';
-        }
-        const cx = i.cancelable ? '<button class="cx" data-cx="' + esc(i.token) + '">キャンセル / Cancel</button>' : '';
-        return '<div class="card' + (lent ? ' lent' : '') + '">'
-          + '<span class="st">' + (lent ? '貸出中 / In use' : 'ご予約済み / Reserved') + '</span>'
-          + (lent ? '' : '<p class="pinlbl">フロントでこの番号かQRコードをお見せください<br>Show this number or QR code at the front desk</p><p class="pin">' + esc(i.pin) + '</p><div class="qr" id="qr-' + esc(i.token) + '"></div>')
-          + '<div class="info">'
-          + '自転車 / Bicycle：<b>No.' + i.bikes.map(esc).join('・No.') + '</b>（' + i.bikes.length + '台）<br>'
-          + '利用時間 / Time：<b>' + dayLabel(i.start) + ' ' + hm(i.start) + '〜' + hm(i.end) + '</b><br>'
-          + '<span class="en">返却予定 ' + hm(i.end) + ' までにフロントへご返却ください。 / Please return by ' + hm(i.end) + '.</span>'
-          + '</div>'
-          + ((ex || cx) ? '<div class="acts">' + ex + cx + '</div>' : '')
-          + (i.extendable === 0 ? '<p class="hint">後に予約があるか返却期限のため、延長はできません。 / Extension is not available.</p>' : '')
-          + '</div>';
-      }).join('');
-      active.forEach(i => {
-        if (i.status === '貸出中') return;
-        const el = document.getElementById('qr-' + i.token);
-        if (el && window.QRCode) new QRCode(el, { text: new URL('staff.html?c=' + i.token, location.href).href, width: 180, height: 180, correctLevel: QRCode.CorrectLevel.M });
-      });
-      document.querySelectorAll('[data-exgo]').forEach(b => b.onclick = () => {
-        const tk = b.dataset.exgo, h = Number(document.querySelector('[data-ex="' + tk + '"]').value);
-        overlay(true, '延長しています / Extending');
-        api('extend', { token: tk, hours: h }).then(r => { overlay(false); if (!r.ok) alert(r.message); return loadBusy().then(() => { fillStart(); return loadMine(); }); })
-          .catch(() => { overlay(false); alert('通信できませんでした。 / Connection failed.'); });
-      });
-      document.querySelectorAll('[data-cx]').forEach(b => b.onclick = () => {
-        if (!confirm('このご予約をキャンセルしますか？ / Cancel this reservation?')) return;
-        overlay(true, 'キャンセルしています / Cancelling');
-        api('cancel', { token: b.dataset.cx }).then(r => { overlay(false); if (!r.ok) alert(r.message); return loadBusy().then(() => { fillStart(); return loadMine(); }); })
-          .catch(() => { overlay(false); alert('通信できませんでした。 / Connection failed.'); });
-      });
+  // ---- 別の端末・アプリで予約した方の呼び出し ----
+  $('lk-go').onclick = () => {
+    const pin = $('lk-pin').value.replace(/\D/g, ''), tel4 = $('lk-tel').value.replace(/\D/g, '');
+    if (pin.length !== 4 || tel4.length !== 4) { $('lk-msg').innerHTML = '<div class="msg err">4桁の番号と、電話番号の下4桁を入れてください。 / Please enter both.</div>'; return; }
+    overlay(true, '探しています / Searching');
+    api('lookup', { pin: pin, tel4: tel4 }).then(r => {
+      overlay(false);
+      if (!r || !r.ok) { $('lk-msg').innerHTML = '<div class="msg err">' + esc((r && r.message) || '見つかりません。') + '</div>'; return; }
+      const t = getTokens(); if (t.indexOf(r.token) < 0) t.push(r.token); setTokens(t);
+      $('lk-msg').innerHTML = ''; $('lookup').open = false; $('lk-pin').value = ''; $('lk-tel').value = '';
+      return refresh().then(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
+    }).catch(() => { overlay(false); $('lk-msg').innerHTML = '<div class="msg err">通信できませんでした。 / Connection failed.</div>'; });
+  };
+
+  // ---- あなたの予約（番号とQR、延長、キャンセル、受取時間切れの案内）----
+  const DISMISS = 'cycleDismissed:' + (location.pathname.split('/')[1] || 'local');
+  const dismissed = () => { try { return JSON.parse(localStorage.getItem(DISMISS) || '[]'); } catch(e){ return []; } };
+  function renderMine(items){
+    const now = nowS(), gone = dismissed();
+    // 予約済・貸出中は表示。受取時間切れ（未受取）は、返却予定時刻まで案内を残す
+    const show = items.filter(i => i.status === '予約済' || i.status === '貸出中' || (i.status === '未受取' && now < i.end && gone.indexOf(i.token) < 0));
+    setTokens(show.map(i => i.token)); // 終わった予約は端末から消す
+    if (!show.length) { $('mine').hidden = true; $('mine-list').innerHTML = ''; return; }
+    $('mine').hidden = false;
+    $('mine-list').innerHTML = show.map(i => {
+      const lent = i.status === '貸出中', late = i.status === '未受取';
+      let ex = '';
+      if ((i.extend || []).length) {
+        const o = i.extend.map(e => '<option value="' + e + '">' + hm(e) + 'まで延長（+' + dur(e - i.end) + '） / Until ' + hm(e) + '</option>').join('');
+        ex = '<select data-ex="' + esc(i.token) + '">' + o + '</select><button class="ex" data-exgo="' + esc(i.token) + '">延長する / Extend</button>';
+      }
+      const cx = i.cancelable ? '<button class="cx" data-cx="' + esc(i.token) + '">キャンセル / Cancel</button>' : '';
+      const ds = late ? '<button class="dismiss" data-ds="' + esc(i.token) + '">表示を消す / Close</button>' : '';
+      const stLabel = lent ? '貸出中 / In use' : (late ? '受取時間を過ぎました / Expired' : 'ご予約済み / Reserved');
+      return '<div class="card' + (lent ? ' lent' : '') + (late ? ' late' : '') + '">'
+        + '<span class="st">' + stLabel + '</span>'
+        + (late ? '<p class="latemsg">開始時刻から' + CFG.grace + '分を過ぎたため、ご予約は自動で取り消されました。<br>自転車が空いていれば、そのままお貸出しできます。<br>この番号かQRコードを、フロントでお見せください。<br><span class="en">This reservation was cancelled because it was not picked up within ' + CFG.grace + ' minutes. If the bicycle is still available, we can lend it to you. Please show this number or QR code at the front desk.</span></p>' : '')
+        + (lent ? '' : '<p class="pinlbl">' + (late ? '' : 'フロントでこの番号かQRコードをお見せください<br>Show this number or QR code at the front desk') + '</p><p class="pin">' + esc(i.pin) + '</p><div class="qr" id="qr-' + esc(i.token) + '"></div>')
+        + '<div class="info">'
+        + '自転車 / Bicycle：<b>No.' + i.bikes.map(esc).join('・No.') + '</b>（' + i.bikes.length + '台）<br>'
+        + '利用時間 / Time：<b>' + dayLabel(i.start) + ' ' + hm(i.start) + '〜' + hm(i.end) + '</b>'
+        + (late ? '' : '<br><span class="en">返却予定 ' + hm(i.end) + ' までにフロントへご返却ください。 / Please return by ' + hm(i.end) + '.</span>')
+        + '</div>'
+        + ((ex || cx || ds) ? '<div class="acts">' + ex + cx + ds + '</div>' : '')
+        + ((!late && !(i.extend || []).length) ? '<p class="hint">後に予約があるか返却期限のため、延長はできません。 / Extension is not available.</p>' : '')
+        + '</div>';
+    }).join('');
+    show.forEach(i => {
+      if (i.status === '貸出中') return;
+      const el = document.getElementById('qr-' + i.token);
+      if (el && window.QRCode) new QRCode(el, { text: new URL('staff.html?c=' + i.token, location.href).href, width: 180, height: 180, correctLevel: QRCode.CorrectLevel.M });
+    });
+    document.querySelectorAll('[data-exgo]').forEach(b => b.onclick = () => {
+      const tk = b.dataset.exgo, end = Number(document.querySelector('[data-ex="' + tk + '"]').value);
+      overlay(true, '延長しています / Extending');
+      api('extend', { token: tk, end: end }).then(r => { overlay(false); if (!r.ok) alert(r.message); return refresh(); })
+        .catch(() => { overlay(false); alert('通信できませんでした。 / Connection failed.'); });
+    });
+    document.querySelectorAll('[data-cx]').forEach(b => b.onclick = () => {
+      if (!confirm('このご予約をキャンセルしますか？ / Cancel this reservation?')) return;
+      overlay(true, 'キャンセルしています / Cancelling');
+      api('cancel', { token: b.dataset.cx }).then(r => { overlay(false); if (!r.ok) alert(r.message); return refresh(); })
+        .catch(() => { overlay(false); alert('通信できませんでした。 / Connection failed.'); });
+    });
+    document.querySelectorAll('[data-ds]').forEach(b => b.onclick = () => {
+      const g = dismissed(); g.push(b.dataset.ds);
+      try { localStorage.setItem(DISMISS, JSON.stringify(g.slice(-20))); } catch(e){}
+      renderMine(items);
     });
   }
 
@@ -376,18 +435,10 @@
   }
 
   // ---- 起動 ----
-  api('config').then(c => {
-    if (!c || !c.ok) throw 0;
-    CFG = c; SKEW = c.now - Date.now();
-    $('fac').textContent = c.facility; $('facEn').textContent = c.facilityEn; $('tel-fac').textContent = c.tel;
-    document.title = c.facility + ' レンタサイクル予約 / Bicycle Rental';
-    renderTerms(c.terms || {});
-    return loadBusy();
-  }).then(() => { fillStart(); return loadMine(); })
-    .catch(() => { $('bikes').innerHTML = '<div class="msg err">読み込めませんでした。時間をおいて再読み込みしてください。 / Failed to load. Please reload later.</div>'; });
+  refresh(true).catch(() => { $('bikes').innerHTML = '<div class="msg err">読み込めませんでした。時間をおいて再読み込みしてください。 / Failed to load. Please reload later.</div>'; });
 
   // 1分ごとに空き状況と予約の状態を更新
-  setInterval(() => { if (!CFG) return; loadBusy().then(() => { fillStart(); return loadMine(); }).catch(() => {}); }, 60000);
+  setInterval(() => { if (!CFG) return; refresh().catch(() => {}); }, 60000);
 </script>
 </body>
 </html>
