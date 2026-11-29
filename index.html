@@ -102,6 +102,16 @@
   .foot{font-size:12px;color:var(--muted);margin-top:32px;text-align:center}
   .loading{text-align:center;color:var(--muted);font-size:13px;padding:24px 0}
 
+  .md{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:9998;padding:16px}
+  .md.on{display:flex}
+  .md .box{background:var(--panel);border:1px solid var(--line);border-radius:8px;max-width:440px;width:100%;padding:20px}
+  .md .ttl{font-size:16px;font-weight:700;margin-bottom:10px}
+  .md .body{font-size:14px;line-height:1.7;white-space:pre-line;color:#D9D6D1}
+  .md .btns{display:flex;gap:10px;margin-top:18px}
+  .md .btns button{flex:1;border-radius:6px;padding:13px;font-family:inherit;font-size:15px;font-weight:700;cursor:pointer}
+  .md .no{border:1px solid var(--line);background:transparent;color:var(--ink)}
+  .md .yes{border:none;background:var(--accent);color:var(--on-accent)}
+  .md .yes.danger{background:var(--ng)}
   .ov{position:fixed;inset:0;background:rgba(27,28,30,.9);display:none;align-items:center;justify-content:center;flex-direction:column;z-index:9999}
   .ov.on{display:flex}
   .ov .sp{width:44px;height:44px;border:4px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
@@ -110,6 +120,14 @@
 </style>
 </head>
 <body>
+<div class="md" id="md" role="dialog" aria-modal="true">
+  <div class="box">
+    <p class="ttl" id="md-ttl"></p>
+    <p class="body" id="md-body"></p>
+    <input id="md-in" hidden>
+    <div class="btns"><button class="no" id="md-no">やめる</button><button class="yes" id="md-yes">OK</button></div>
+  </div>
+</div>
 <div class="ov" id="ov"><div class="sp"></div><p id="ov-text">処理しています / Processing</p></div>
 <header><div class="in">
   <p class="kicker">Bicycle Rental</p>
@@ -192,6 +210,30 @@
   function api(action, data){
     return fetch(API_URL, { method:'POST', body: JSON.stringify(Object.assign({ action: action }, data || {})) }).then(r => r.json());
   }
+
+
+  // ブラウザの確認ダイアログ（confirm / prompt / alert）は、ブラウザの設定やアプリ内ブラウザ（LINEなど）で
+  // 表示されず、押しても何も起きないことがある。そのため、ページの中に確認画面を出す。
+  function ask(opts){
+    return new Promise(resolve => {
+      const g = id => document.getElementById(id);
+      g('md-ttl').textContent = opts.title || '';
+      g('md-body').textContent = opts.body || '';
+      const inp = g('md-in'), yes = g('md-yes'), no = g('md-no');
+      inp.hidden = !opts.input; inp.value = opts.value || '';
+      yes.textContent = opts.ok || 'OK';
+      yes.className = 'yes' + (opts.danger ? ' danger' : '');
+      no.textContent = opts.cancel || 'やめる';
+      no.hidden = !!opts.notice;
+      const close = v => { g('md').classList.remove('on'); yes.onclick = no.onclick = null; inp.onkeydown = null; resolve(v); };
+      yes.onclick = () => close(opts.input ? inp.value : true);
+      no.onclick = () => close(opts.input ? null : false);
+      if (opts.input) inp.onkeydown = e => { if (e.key === 'Enter') yes.click(); };
+      g('md').classList.add('on');
+      (opts.input ? inp : yes).focus();
+    });
+  }
+  const notice = (title, body) => ask({ title: title, body: body, notice: true });
 
   const H = 3600000, M = 60000, J = 9 * H; // 日本時間で計算する（端末の時刻設定に左右されない）
   const STORE = 'cycleTokens:' + (location.pathname.split('/')[1] || 'local');
@@ -413,14 +455,16 @@
     document.querySelectorAll('[data-exgo]').forEach(b => b.onclick = () => {
       const tk = b.dataset.exgo, end = Number(document.querySelector('[data-ex="' + tk + '"]').value);
       overlay(true, '延長しています / Extending');
-      api('extend', { token: tk, end: end }).then(r => { overlay(false); if (!r.ok) alert(r.message); return refresh(); })
-        .catch(() => { overlay(false); alert('通信できませんでした。 / Connection failed.'); });
+      api('extend', { token: tk, end: end }).then(r => { overlay(false); if (!r.ok) notice('延長できませんでした / Could not extend', r.message); return refresh(); })
+        .catch(() => { overlay(false); notice('通信できませんでした / Connection failed', 'もう一度お試しください。 / Please try again.'); });
     });
     document.querySelectorAll('[data-cx]').forEach(b => b.onclick = () => {
-      if (!confirm('このご予約をキャンセルしますか？ / Cancel this reservation?')) return;
-      overlay(true, 'キャンセルしています / Cancelling');
-      api('cancel', { token: b.dataset.cx }).then(r => { overlay(false); if (!r.ok) alert(r.message); return refresh(); })
-        .catch(() => { overlay(false); alert('通信できませんでした。 / Connection failed.'); });
+      ask({ title: 'このご予約をキャンセルしますか？ / Cancel this reservation?', body: '', ok: 'キャンセルする / Cancel', cancel: '戻る / Back', danger: true }).then(yes => {
+        if (!yes) return;
+        overlay(true, 'キャンセルしています / Cancelling');
+        api('cancel', { token: b.dataset.cx }).then(r => { overlay(false); if (!r.ok) notice('キャンセルできませんでした / Could not cancel', r.message); return refresh(); })
+          .catch(() => { overlay(false); notice('通信できませんでした / Connection failed', 'もう一度お試しください。 / Please try again.'); });
+      });
     });
     document.querySelectorAll('[data-ds]').forEach(b => b.onclick = () => {
       const g = dismissed(); g.push(b.dataset.ds);

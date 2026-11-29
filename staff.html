@@ -80,6 +80,17 @@
   .msg.ok{background:#EAF5EE;border:1px solid #BFE0CB;color:var(--ok)}
   .loading{text-align:center;color:var(--muted);font-size:13px;padding:24px 0}
   .foot{font-size:12px;margin-top:24px;text-align:right}.foot a{color:var(--muted)}
+  .md{position:fixed;inset:0;background:rgba(28,31,35,.55);display:none;align-items:center;justify-content:center;z-index:9998;padding:16px}
+  .md.on{display:flex}
+  .md .box{background:#fff;border-radius:6px;max-width:460px;width:100%;padding:22px;box-shadow:0 8px 32px rgba(0,0,0,.25)}
+  .md .ttl{font-size:17px;font-weight:700;margin-bottom:10px}
+  .md .body{font-size:15px;line-height:1.7;white-space:pre-line}
+  .md input{margin-top:12px}
+  .md .btns{display:flex;gap:10px;margin-top:18px}
+  .md .btns button{flex:1;border-radius:2px;padding:13px;font-family:inherit;font-size:16px;font-weight:700;cursor:pointer}
+  .md .no{border:1px solid var(--line);background:#fff;color:var(--ink)}
+  .md .yes{border:1px solid var(--sign);background:var(--sign);color:#fff}
+  .md .yes.danger{border-color:var(--full);background:var(--full)}
   .ov{position:fixed;inset:0;background:rgba(255,255,255,.88);display:none;align-items:center;justify-content:center;flex-direction:column;z-index:9999}
   .ov.on{display:flex}
   .ov .sp{width:44px;height:44px;border:4px solid var(--line);border-top-color:var(--sign);border-radius:50%;animation:spin .8s linear infinite}
@@ -88,6 +99,14 @@
 </style>
 </head>
 <body>
+<div class="md" id="md" role="dialog" aria-modal="true">
+  <div class="box">
+    <p class="ttl" id="md-ttl"></p>
+    <p class="body" id="md-body"></p>
+    <input id="md-in" hidden>
+    <div class="btns"><button class="no" id="md-no">やめる</button><button class="yes" id="md-yes">OK</button></div>
+  </div>
+</div>
 <div class="ov" id="ov"><div class="sp"></div><p id="ov-text">処理しています</p></div>
 <div class="wrap">
   <div class="bar">フロント専用の画面です。お客様には共有しないでください。</div>
@@ -168,6 +187,30 @@
       return r;
     });
   }
+
+
+  // ブラウザの確認ダイアログ（confirm / prompt / alert）は、ブラウザの設定やアプリ内ブラウザ（LINEなど）で
+  // 表示されず、押しても何も起きないことがある。そのため、ページの中に確認画面を出す。
+  function ask(opts){
+    return new Promise(resolve => {
+      const g = id => document.getElementById(id);
+      g('md-ttl').textContent = opts.title || '';
+      g('md-body').textContent = opts.body || '';
+      const inp = g('md-in'), yes = g('md-yes'), no = g('md-no');
+      inp.hidden = !opts.input; inp.value = opts.value || '';
+      yes.textContent = opts.ok || 'OK';
+      yes.className = 'yes' + (opts.danger ? ' danger' : '');
+      no.textContent = opts.cancel || 'やめる';
+      no.hidden = !!opts.notice;
+      const close = v => { g('md').classList.remove('on'); yes.onclick = no.onclick = null; inp.onkeydown = null; resolve(v); };
+      yes.onclick = () => close(opts.input ? inp.value : true);
+      no.onclick = () => close(opts.input ? null : false);
+      if (opts.input) inp.onkeydown = e => { if (e.key === 'Enter') yes.click(); };
+      g('md').classList.add('on');
+      (opts.input ? inp : yes).focus();
+    });
+  }
+  const notice = (title, body) => ask({ title: title, body: body, notice: true });
 
   const H = 3600000, M = 60000, J = 9 * H;
   let CFG = null, SKEW = 0;
@@ -262,7 +305,8 @@
     $('f-card').innerHTML = h;
 
     if ($('a-lend')) $('a-lend').onclick = () => act('staffLend', { id: i.id }, '貸し出しています', r => 'No.' + r.bikes.join('・No.') + ' を貸し出しました。返却予定 ' + hm(r.end));
-    if ($('a-cancel')) $('a-cancel').onclick = () => { if (confirm(i.id + ' をキャンセルしますか？')) act('staffCancel', { id: i.id }, 'キャンセルしています', () => 'キャンセルしました。'); };
+    if ($('a-cancel')) $('a-cancel').onclick = () => ask({ title: 'この予約をキャンセルします', body: i.id + '\n' + i.name + ' 様　No.' + i.bikes.join('・No.'), ok: 'キャンセルにする', danger: true })
+      .then(yes => { if (yes) act('staffCancel', { id: i.id }, 'キャンセルしています', () => 'キャンセルしました。'); });
     if ($('a-insp')) $('a-insp').onchange = () => { $('a-return').disabled = !$('a-insp').checked; };
     if ($('a-return')) $('a-return').onclick = () => act('staffReturn', { id: i.id, inspected: $('a-insp').checked }, '返却しています', () => '返却を完了しました。');
     if ($('a-ext')) $('a-ext').onclick = () => act('staffExtend', { id: i.id, end: Number($('a-exh').value) }, '延長しています', r => '返却予定を ' + hm(r.end) + ' に延長しました。');
@@ -325,12 +369,12 @@
 
   // ---- 自転車ごとの受付停止・再開 ----
   function toggleBike(no, on){
-    let note = '';
-    if (!on) {
-      const v = prompt('No.' + no + ' の予約受付を止めます。\n理由をひとこと（例：パンク修理中）。空欄でも構いません。', '');
-      if (v === null) return;
-      note = v.trim();
-    } else if (!confirm('No.' + no + ' の予約受付を再開しますか？')) return;
+    const q = on
+      ? ask({ title: 'No.' + no + ' の予約受付を再開します', body: '予約ページに再び表示されます。', ok: '再開する' }).then(y => y ? '' : null)
+      : ask({ title: 'No.' + no + ' の予約受付を止めます', body: '理由をひとこと（例：パンク修理中）。空欄でも構いません。', input: true, ok: '止める', danger: true });
+    q.then(v => { if (v !== null) setBike(no, on, String(v || '').trim()); });
+  }
+  function setBike(no, on, note){
     overlay(true, on ? '再開しています' : '止めています');
     sapi('staffSetBike', { no: no, active: on, note: note }).then(r => {
       overlay(false);
