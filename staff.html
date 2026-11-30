@@ -142,6 +142,10 @@
       <div class="row"><div style="flex:none"><button class="btn sub" id="board-go">最新にする</button></div></div>
       <h3>自転車</h3>
       <p style="font-size:13px;color:#6E767E">整備・故障などで使えない自転車は「受付を止める」を押すと、予約ページに出なくなります。直ったら「受付を再開」を押してください。</p>
+      <div class="row" style="margin:6px 0 10px">
+        <div style="flex:none"><button class="btn red" id="all-stop">全台の受付を止める（雨天など）</button></div>
+        <div style="flex:none"><button class="btn sub" id="all-go">全台の受付を再開</button></div>
+      </div>
       <div id="b-msg"></div>
       <div class="board" id="board"></div>
       <h3>予約・貸出の一覧（昨日〜明日12:00）</h3>
@@ -382,6 +386,27 @@
       if (r.affected && r.affected.length) {
         t += '<br><b>この自転車を使う予約が残っています。</b>下の予約を押して「自転車を変更する」から振り替えてください。<br>'
           + r.affected.map(a => '<a href="#" data-open="' + esc(a.id) + '" style="color:inherit">' + esc(a.id) + '　' + esc(a.name) + ' 様（' + esc(a.room || '—') + '）' + dayLabel(a.start) + ' ' + hm(a.start) + '〜' + hm(a.end) + '　' + esc(a.status) + '</a>').join('<br>');
+        msg('b-msg', 'err', t);
+        document.querySelectorAll('[data-open]').forEach(el => el.onclick = ev => { ev.preventDefault(); tab('find'); find(el.dataset.open); });
+      } else msg('b-msg', 'ok', t);
+      return api('config').then(c => { if (c && c.ok) CFG = c; }).then(loadBoard);
+    }).catch(e => { overlay(false); if (!e || !e.handled) msg('b-msg', 'err', '通信できませんでした。'); });
+  }
+
+  // ---- 全台まとめて受付停止・再開（雨天など）----
+  $('all-stop').onclick = () => ask({ title: '全台の予約受付を止めます', body: '予約ページで新しい予約ができなくなり、「貸出しを休止しています」と表示されます。\n理由をひとこと（例：雨天のため）。', input: true, value: '雨天のため', ok: '全台止める', danger: true })
+    .then(v => { if (v !== null) setAll(false, String(v || '').trim()); });
+  $('all-go').onclick = () => ask({ title: '全台の予約受付を再開します', body: '受付を止めていた自転車がすべて、予約ページに再び表示されます。\n修理などで止めている自転車がある場合は、再開後にその自転車だけ止め直してください。', ok: '全台再開する' })
+    .then(y => { if (y) setAll(true, ''); });
+  function setAll(on, note){
+    overlay(true, on ? '再開しています' : '止めています');
+    sapi('staffSetAll', { active: on, note: note }).then(r => {
+      overlay(false);
+      if (!r || !r.ok) { msg('b-msg', 'err', esc((r && r.message) || '変更できませんでした。')); return; }
+      let t = '全' + r.count + '台の予約受付を' + (on ? '再開しました。' : '止めました。予約ページには「貸出しを休止しています」と表示されます。');
+      if (r.affected && r.affected.length) {
+        t += '<br><b>残っている予約・貸出があります（' + r.affected.length + '件）。</b>お断りする予約は、押して開き「キャンセル」してください。貸出中の方には、可能であればご連絡ください。<br>'
+          + r.affected.map(a => '<a href="#" data-open="' + esc(a.id) + '" style="color:inherit">' + dayLabel(a.start) + ' ' + hm(a.start) + '〜' + hm(a.end) + '　' + esc(a.name) + ' 様（' + esc(a.room || '—') + '）No.' + a.bikes.map(esc).join('・') + '　' + esc(a.status) + '</a>').join('<br>');
         msg('b-msg', 'err', t);
         document.querySelectorAll('[data-open]').forEach(el => el.onclick = ev => { ev.preventDefault(); tab('find'); find(el.dataset.open); });
       } else msg('b-msg', 'ok', t);
