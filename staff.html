@@ -159,7 +159,6 @@
       <div class="row">
         <div><label for="n-name">代表者名（カナ）</label><input id="n-name"></div>
         <div><label for="n-room">部屋番号</label><input id="n-room" inputmode="numeric"></div>
-        <div><label for="n-tel">電話番号</label><input id="n-tel" type="tel"></div>
       </div>
       <label class="check" style="border-color:var(--sign)"><input type="checkbox" id="n-agree">利用規約をご案内し、同意をいただきました</label>
       <label class="check" style="border-color:var(--line);font-weight:500"><input type="checkbox" id="n-lend" checked>このまま貸し出す（すぐに鍵を渡す場合）</label>
@@ -433,14 +432,15 @@
   $('n-go').onclick = () => {
     if (!NSEL.size) { msg('n-msg', 'err', '自転車を選んでください。'); return; }
     if (!$('n-name').value.trim()) { msg('n-msg', 'err', '代表者名を入れてください。'); return; }
+    if (!$('n-room').value.trim()) { msg('n-msg', 'err', '部屋番号を入れてください。'); return; }
     if (!$('n-agree').checked) { msg('n-msg', 'err', '利用規約をご案内し、同意を得たらチェックしてください。'); return; }
     overlay(true, '登録しています');
     sapi('staffCreate', { payload: { start: $('n-start').value === 'now' ? 'now' : Number($('n-start').value), hours: $('n-hours').value === 'limit' ? 'limit' : Number($('n-hours').value),
-      bikes: [...NSEL], name: $('n-name').value.trim(), room: $('n-room').value.trim(), tel: $('n-tel').value.trim(),
+      bikes: [...NSEL], name: $('n-name').value.trim(), room: $('n-room').value.trim(),
       agreed: $('n-agree').checked, lendNow: $('n-lend').checked } }).then(r => {
       overlay(false);
       if (!r || !r.ok) { msg('n-msg', 'err', esc((r && r.message) || '登録できませんでした。')); initNew(); return; }
-      NSEL.clear(); ['n-name', 'n-room', 'n-tel'].forEach(id => $(id).value = ''); $('n-agree').checked = false;
+      NSEL.clear(); ['n-name', 'n-room'].forEach(id => $(id).value = ''); $('n-agree').checked = false;
       msg('n-msg', 'ok', esc(r.id) + '（番号 ' + esc(r.pin) + '）で登録しました。' + (r.lent ? 'No.' + r.bikes.join('・No.') + ' を貸し出しました。' : (r.lendMessage ? '貸出はできませんでした：' + esc(r.lendMessage) : '')));
       initNew();
     }).catch(e => { overlay(false); if (!e || !e.handled) msg('n-msg', 'err', '通信できませんでした。'); });
