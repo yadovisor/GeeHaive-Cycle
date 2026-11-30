@@ -293,9 +293,10 @@
       h += '<div class="acts"><button class="btn ok" id="a-lend">貸し出す</button>' + (res ? '<button class="btn red" id="a-cancel">キャンセル</button>' : '') + '</div>';
     }
     if (lent) {
-      h += '<label class="check"><input type="checkbox" id="a-insp">自転車とヘルメットを点検しました（故障・破損なし）</label>'
+      h += '<label class="check"><input type="checkbox" id="a-key">鍵' + i.bikes.length + '本の返却を受けました（No.' + i.bikes.map(esc).join('・No.') + '）</label>'
+        + '<label class="check"><input type="checkbox" id="a-insp">自転車とヘルメットを点検しました（故障・破損なし）</label>'
         + '<div class="acts"><button class="btn ok" id="a-return" disabled>返却完了</button></div>'
-        + '<p style="font-size:13px;color:#6E767E;margin-top:8px">故障・破損・紛失があった場合は、身分証明書を確認してコピーを取り、その旨を備考に残してから返却完了にしてください。</p>';
+        + '<p style="font-size:13px;color:#6E767E;margin-top:8px">鍵が戻らない・故障・破損・紛失があった場合は、身分証明書を確認してコピーを取り、その旨を備考に残してから返却完了にしてください。</p>';
     }
     if ((res || lent) && (i.extend || []).length) {
       const o = i.extend.map(e => '<option value="' + e + '">' + hm(e) + 'まで延長（+' + dur(e - i.end) + '）</option>').join('');
@@ -310,8 +311,9 @@
     if ($('a-lend')) $('a-lend').onclick = () => act('staffLend', { id: i.id }, '貸し出しています', r => 'No.' + r.bikes.join('・No.') + ' を貸し出しました。返却予定 ' + hm(r.end));
     if ($('a-cancel')) $('a-cancel').onclick = () => ask({ title: 'この予約をキャンセルします', body: i.id + '\n' + i.name + ' 様　No.' + i.bikes.join('・No.'), ok: 'キャンセルにする', danger: true })
       .then(yes => { if (yes) act('staffCancel', { id: i.id }, 'キャンセルしています', () => 'キャンセルしました。'); });
-    if ($('a-insp')) $('a-insp').onchange = () => { $('a-return').disabled = !$('a-insp').checked; };
-    if ($('a-return')) $('a-return').onclick = () => act('staffReturn', { id: i.id, inspected: $('a-insp').checked }, '返却しています', () => '返却を完了しました。');
+    const canReturn = () => { $('a-return').disabled = !($('a-key').checked && $('a-insp').checked); };
+    if ($('a-insp')) { $('a-insp').onchange = canReturn; $('a-key').onchange = canReturn; }
+    if ($('a-return')) $('a-return').onclick = () => act('staffReturn', { id: i.id, keysReturned: $('a-key').checked, inspected: $('a-insp').checked }, '返却しています', () => '返却を完了しました。');
     if ($('a-ext')) $('a-ext').onclick = () => act('staffExtend', { id: i.id, end: Number($('a-exh').value) }, '延長しています', r => '返却予定を ' + hm(r.end) + ' に延長しました。');
     if ($('a-swap')) $('a-swap').onclick = () => openSwap(i);
   }
