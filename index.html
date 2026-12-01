@@ -96,10 +96,11 @@
   .card.late .st{background:var(--ng);color:var(--on-accent)}
   .card .latemsg{font-size:14px;text-align:left;margin-top:12px;color:var(--ink)}
   .card .dismiss{border:1px solid var(--line);background:transparent;color:var(--muted)}
-  .lookup{margin-top:12px}
-  .lookup .row{margin-top:4px}
   .go.sub{background:transparent;border:1px solid var(--accent);color:var(--accent);padding:12px;margin-top:12px;font-size:14px}
-  .foot{font-size:12px;color:var(--muted);margin-top:32px;text-align:center}
+  .foot{margin-top:32px;text-align:center;border:1px solid var(--line);border-radius:10px;padding:16px 12px}
+  .foot-lbl{font-size:13px;color:var(--muted);margin-bottom:6px}
+  .foot-tel{display:inline-block;font-size:26px;font-weight:700;letter-spacing:.04em;color:var(--accent);text-decoration:none;padding:4px 8px}
+  .foot-note{font-size:11px;color:var(--muted);margin-top:2px}
   .loading{text-align:center;color:var(--muted);font-size:13px;padding:24px 0}
 
   .md{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:9998;padding:16px}
@@ -156,16 +157,6 @@
     <div id="mine-list"></div>
   </section>
 
-  <details class="lookup" id="lookup">
-    <summary>別のスマホ・アプリで予約した方 <span class="en">Booked on another device or app?</span></summary>
-    <div class="row">
-      <div><label for="lk-pin">4桁の番号 <span class="en">Number</span></label><input id="lk-pin" inputmode="numeric" maxlength="4" placeholder="0000"></div>
-      <div><label for="lk-tel">電話番号の下4桁 <span class="en">Last 4 digits of phone</span></label><input id="lk-tel" inputmode="numeric" maxlength="4" placeholder="5678"></div>
-    </div>
-    <button class="go sub" id="lk-go">予約を表示する / Show my reservation</button>
-    <div id="lk-msg"></div>
-  </details>
-
   <!-- 予約する -->
   <section id="book">
     <h2>予約する<span class="en">Make a reservation</span></h2>
@@ -214,7 +205,11 @@
     <div id="msg"></div>
   </section>
 
-  <p class="foot">お問い合わせ / Contact：<span id="tel-fac"></span></p>
+  <div class="foot">
+    <p class="foot-lbl">お困りのときはフロントまで / Contact the front desk</p>
+    <a class="foot-tel" id="tel-link" href="#"><span id="tel-fac"></span></a>
+    <p class="foot-note">タップで電話をかけられます / Tap to call</p>
+  </div>
 </div>
 
 <script>
@@ -381,7 +376,7 @@
       if (!c || !c.ok) throw 0;
       CFG = c; BUSY = c.busy || {}; SKEW = c.now - Date.now();
       if (first) {
-        $('fac').textContent = c.facility; $('facEn').textContent = c.facilityEn; $('tel-fac').textContent = c.tel;
+        $('fac').textContent = c.facility; $('facEn').textContent = c.facilityEn; $('tel-fac').textContent = c.tel; $('tel-link').href = 'tel:' + String(c.tel || '').replace(/[^0-9+]/g, '');
         document.title = c.facility + ' レンタサイクル予約 / Bicycle Rental';
         renderTerms(c.terms || {});
       }
@@ -415,20 +410,6 @@
         return refresh();
       })
       .catch(() => { overlay(false); validate(); $('msg').innerHTML = '<div class="msg err">通信できませんでした。もう一度お試しください。 / Connection failed. Please try again.</div>'; });
-  };
-
-  // ---- 別の端末・アプリで予約した方の呼び出し ----
-  $('lk-go').onclick = () => {
-    const pin = $('lk-pin').value.replace(/\D/g, ''), tel4 = $('lk-tel').value.replace(/\D/g, '');
-    if (pin.length !== 4 || tel4.length !== 4) { $('lk-msg').innerHTML = '<div class="msg err">4桁の番号と、電話番号の下4桁を入れてください。 / Please enter both.</div>'; return; }
-    overlay(true, '探しています / Searching');
-    api('lookup', { pin: pin, tel4: tel4 }).then(r => {
-      overlay(false);
-      if (!r || !r.ok) { $('lk-msg').innerHTML = '<div class="msg err">' + esc((r && r.message) || '見つかりません。') + '</div>'; return; }
-      const t = getTokens(); if (t.indexOf(r.token) < 0) t.push(r.token); setTokens(t);
-      $('lk-msg').innerHTML = ''; $('lookup').open = false; $('lk-pin').value = ''; $('lk-tel').value = '';
-      return refresh().then(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
-    }).catch(() => { overlay(false); $('lk-msg').innerHTML = '<div class="msg err">通信できませんでした。 / Connection failed.</div>'; });
   };
 
   // ---- あなたの予約（番号とQR、延長、キャンセル、受取時間切れの案内）----
